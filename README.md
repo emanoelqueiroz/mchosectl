@@ -6,6 +6,21 @@ Shows the battery level of MCHOSE wireless headsets (2.4 GHz dongle) in the Plas
 
 Everything runs locally through `hidraw`. It needs no internet connection and no MCHOSE HUB. The protocol was recovered from the official app.
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="prints/2.png" width="380" alt="Widget popup: MCHOSE V9 Pro 2 at 92% on battery, with quick controls for voice prompt volume and equalizer mode">
+      <br><sub><b>Popup:</b> battery level and quick controls</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="prints/3.png" width="380" alt="Headset settings: voice prompt volume, auto power-off after 45 minutes, and a 10-band equalizer">
+      <br><sub><b>Headset settings:</b> voice prompts, auto power-off and 10-band equalizer</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>Screenshots in Brazilian Portuguese; the widget follows the system language.</sub>
+
 ## Install
 
 ### Arch Linux / CachyOS (recommended)
@@ -39,6 +54,8 @@ Use only one of the two methods.
 ## Adding it to the system tray
 
 Right-click the tray arrow → **Configure System Tray** → **Entries** → **MCHOSE Headset** → **Always shown**.
+
+<p><img src="prints/1.png" alt="System tray with the headset icon showing 92"></p>
 
 What the icon does:
 - **Headset on:** shows the battery percentage.
