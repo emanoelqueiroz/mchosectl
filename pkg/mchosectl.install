@@ -1,0 +1,9 @@
+post_install() {
+    echo ":: Unplug and replug the headset dongle so the udev permission applies."
+    echo ":: Then add 'MCHOSE Headset' to the system tray."
+    echo ":: If Plasma is already running: systemctl --user restart plasma-plasmashell"
+}
+
+post_upgrade() {
+    echo ":: Restart Plasma to load the updated widget: systemctl --user restart plasma-plasmashell"
+}

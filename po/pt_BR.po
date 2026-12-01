@@ -1,0 +1,398 @@
+# Brazilian Portuguese translation of the mchosectl Plasma widget.
+# SPDX-License-Identifier: MIT
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: mchosectl 1.6.0\n"
+"Report-Msgid-Bugs-To: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: pt_BR\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: ui/main.qml:21
+msgid "MCHOSE headset"
+msgstr "Fone MCHOSE"
+
+#: ui/main.qml:42
+msgid "Charging"
+msgstr "Carregando"
+
+#: ui/main.qml:43
+msgid "Fully charged"
+msgstr "Carregado"
+
+#: ui/main.qml:44
+msgid "On battery"
+msgstr "Na bateria"
+
+#: ui/main.qml:45
+msgid "Headset off or asleep"
+msgstr "Fone desligado ou dormindo"
+
+#: ui/main.qml:46
+msgid "Dongle not connected"
+msgstr "Dongle não conectado"
+
+#: ui/main.qml:47
+msgid "No permission to access the dongle"
+msgstr "Sem permissão para acessar o dongle"
+
+#: ui/main.qml:48
+msgid "Dongle busy, trying again soon"
+msgstr "Dongle ocupado, tentando de novo em breve"
+
+#: ui/main.qml:49
+msgid "The dongle did not respond"
+msgstr "O dongle não respondeu"
+
+#: ui/main.qml:50
+msgid "Reading…"
+msgstr "Lendo…"
+
+#: ui/main.qml:66
+msgctxt "@info:tooltip battery percent and state"
+msgid "%1% · %2"
+msgstr "%1% · %2"
+
+#: ui/main.qml:103
+msgid "The backend script returned nothing. Is it installed?"
+msgstr "O script não retornou nada. Ele está instalado?"
+
+#: ui/main.qml:124
+msgid "Headset turned on"
+msgstr "Fone ligado"
+
+#: ui/main.qml:127
+msgid "Headset turned off"
+msgstr "Fone desligado"
+
+#: ui/main.qml:139
+msgid "Battery at %1%. The headset may turn off at any moment."
+msgstr "Bateria em %1%. O fone pode desligar a qualquer momento."
+
+#: ui/main.qml:143
+msgid "Battery low: %1%"
+msgstr "Bateria baixa: %1%"
+
+#: ui/main.qml:337
+msgctxt "@info battery percent"
+msgid "%1%"
+msgstr "%1%"
+
+#: ui/main.qml:372
+msgid "Quick settings"
+msgstr "Ajustes rápidos"
+
+#: ui/main.qml:379
+msgid "Reading headset settings…"
+msgstr "Lendo configurações do fone…"
+
+#: ui/main.qml:380
+msgid "Turn the headset on to see its settings."
+msgstr "Ligue o fone para ver as configurações."
+
+#: ui/main.qml:412 ui/configHeadset.qml:100
+msgid "Voice prompts"
+msgstr "Avisos de voz"
+
+#: ui/main.qml:422
+msgid "Volume of the headset's spoken announcements (1 is the quietest; they cannot be turned off)."
+msgstr "Volume das falas do fone (1 é o mais baixo; não dá para desligar)."
+
+#: ui/main.qml:447 ui/configHeadset.qml:162
+msgid "Equalizer"
+msgstr "Equalizador"
+
+#: ui/main.qml:478
+msgid "Headset settings…"
+msgstr "Configurações do fone…"
+
+#: ui/HeadsetBackend.qml:61
+msgid "Turn the headset on to change its settings."
+msgstr "Ligue o fone para mudar as configurações."
+
+#: ui/HeadsetBackend.qml:62
+msgid "Dongle not connected."
+msgstr "Dongle não conectado."
+
+#: ui/HeadsetBackend.qml:63
+msgid "This model has no adjustable settings yet."
+msgstr "Este modelo ainda não tem configurações ajustáveis."
+
+#: ui/HeadsetBackend.qml:64
+msgid "No permission to access the dongle."
+msgstr "Sem permissão para acessar o dongle."
+
+#: ui/HeadsetBackend.qml:65
+msgid "The dongle did not respond."
+msgstr "O dongle não respondeu."
+
+#: ui/HeadsetBackend.qml:66
+msgid "The dongle is busy. Try again."
+msgstr "O dongle está ocupado. Tente de novo."
+
+#: ui/HeadsetBackend.qml:67
+msgid "The headset rejected that value."
+msgstr "O fone recusou esse valor."
+
+#: ui/HeadsetBackend.qml:68
+msgid "Could not read the headset settings."
+msgstr "Não foi possível ler as configurações do fone."
+
+#: ui/HeadsetBackend.qml:111
+msgctxt "@label frequency in kilohertz"
+msgid "%1k"
+msgstr "%1k"
+
+#: ui/HeadsetBackend.qml:112
+msgctxt "@label frequency in hertz"
+msgid "%1"
+msgstr "%1"
+
+#: ui/HeadsetBackend.qml:119
+msgctxt "@item EQ preset name part"
+msgid "Official preset"
+msgstr "Predefinição oficial"
+
+#: ui/HeadsetBackend.qml:120
+msgctxt "@item EQ preset name part"
+msgid "Custom"
+msgstr "Personalizado"
+
+#: ui/HeadsetBackend.qml:121
+msgctxt "@item EQ preset name part"
+msgid "Default"
+msgstr "Padrão"
+
+#: ui/HeadsetBackend.qml:122
+msgctxt "@item EQ preset name part"
+msgid "Footsteps"
+msgstr "Passos"
+
+#: ui/HeadsetBackend.qml:123
+msgctxt "@item EQ preset name part"
+msgid "Heavy bass"
+msgstr "Grave reforçado"
+
+#: ui/HeadsetBackend.qml:124
+msgctxt "@item EQ preset name part"
+msgid "Bass"
+msgstr "Grave"
+
+#: ui/HeadsetBackend.qml:125
+msgctxt "@item EQ preset name part"
+msgid "Vocals"
+msgstr "Vozes"
+
+#: ui/HeadsetBackend.qml:126
+msgctxt "@item EQ preset name part"
+msgid "Movies & music"
+msgstr "Filmes e música"
+
+#: ui/HeadsetBackend.qml:127
+msgctxt "@item EQ preset name part"
+msgid "Movies"
+msgstr "Filmes"
+
+#: ui/HeadsetBackend.qml:128
+msgctxt "@item EQ preset name part"
+msgid "Music"
+msgstr "Música"
+
+#: ui/HeadsetBackend.qml:129
+msgctxt "@item EQ preset name part"
+msgid "Game"
+msgstr "Jogo"
+
+#: ui/HeadsetBackend.qml:130
+msgctxt "@item EQ preset name part"
+msgid "Competitive"
+msgstr "Competitivo"
+
+#: ui/HeadsetBackend.qml:131 ui/HeadsetBackend.qml:132
+msgctxt "@item EQ preset name part"
+msgid "Balanced"
+msgstr "Equilibrado"
+
+#: ui/HeadsetBackend.qml:133
+msgctxt "@item EQ preset name part"
+msgid "Original"
+msgstr "Original"
+
+#: ui/HeadsetBackend.qml:134
+msgctxt "@item EQ preset name part"
+msgid "Surround"
+msgstr "Surround"
+
+#: ui/HeadsetBackend.qml:167
+msgctxt "@item:inlistbox EQ mode number and name"
+msgid "%1 · %2"
+msgstr "%1 · %2"
+
+#: ui/HeadsetBackend.qml:168
+msgctxt "@item:inlistbox EQ mode number"
+msgid "Mode %1"
+msgstr "Modo %1"
+
+#: ui/configHeadset.qml:82
+msgid "Try again"
+msgstr "Tentar de novo"
+
+#: ui/configHeadset.qml:103
+msgid "Prompt volume:"
+msgstr "Volume dos avisos:"
+
+#: ui/configHeadset.qml:121
+msgid "This headset cannot turn its voice prompts off; 1 is the quietest. MCHOSE offers firmware with English prompts on its <a href=\"%1\">update page</a>."
+msgstr "Este fone não permite desligar os avisos de voz; 1 é o mais baixo. A MCHOSE oferece um firmware com avisos em inglês na <a href=\"%1\">página de atualização</a>."
+
+#: ui/configHeadset.qml:134
+msgid "Power"
+msgstr "Energia"
+
+#: ui/configHeadset.qml:138
+msgid "Turn off after:"
+msgstr "Desligar após:"
+
+#: ui/configHeadset.qml:149
+msgctxt "@item:inlistbox auto power-off"
+msgid "Never"
+msgstr "Nunca"
+
+#: ui/configHeadset.qml:150
+msgid "%1 minute"
+msgid_plural "%1 minutes"
+msgstr[0] "%1 minuto"
+msgstr[1] "%1 minutos"
+
+#: ui/configHeadset.qml:166
+msgid "This headset did not report an equalizer."
+msgstr "Este fone não informou um equalizador."
+
+#: ui/configHeadset.qml:171
+msgid "Mode:"
+msgstr "Modo:"
+
+#: ui/configHeadset.qml:184
+msgid "Name stored in the headset: %1"
+msgstr "Nome gravado no fone: %1"
+
+#: ui/configHeadset.qml:188
+msgid "Rename…"
+msgstr "Renomear…"
+
+#: ui/configHeadset.qml:200
+msgid "Mode name:"
+msgstr "Nome do modo:"
+
+#: ui/configHeadset.qml:205
+msgid "e.g. Games, Music…"
+msgstr "ex.: Jogos, Música…"
+
+#: ui/configHeadset.qml:211
+msgid "Save"
+msgstr "Salvar"
+
+#: ui/configHeadset.qml:220
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: ui/configHeadset.qml:228
+msgid "Bands (dB):"
+msgstr "Faixas (dB):"
+
+#: ui/configHeadset.qml:278
+msgid "Flat"
+msgstr "Zerar"
+
+#: ui/configHeadset.qml:279
+msgid "Set every band to 0 dB"
+msgstr "Deixar todas as faixas em 0 dB"
+
+#: ui/configHeadset.qml:285
+msgid "Restore mode"
+msgstr "Restaurar modo"
+
+#: ui/configHeadset.qml:286
+msgid "Restore this mode to the factory settings"
+msgstr "Voltar este modo para o padrão de fábrica"
+
+#: ui/configHeadset.qml:296
+msgid "These settings are saved in the headset right away, so they also work on your phone or any other computer."
+msgstr "Estas configurações são salvas no próprio fone na hora, então valem também no celular ou em qualquer outro computador."
+
+#: ui/configGeneral.qml:40
+msgid "Check the headset every (seconds):"
+msgstr "Verificar o fone a cada (segundos):"
+
+#: ui/configGeneral.qml:45
+msgid "Notify when the headset turns on or off"
+msgstr "Avisar quando o fone ligar ou desligar"
+
+#: ui/configGeneral.qml:50
+msgid "Battery warnings"
+msgstr "Avisos de bateria"
+
+#: ui/configGeneral.qml:54
+msgid "Low battery warning (%):"
+msgstr "Aviso de bateria baixa (%):"
+
+#: ui/configGeneral.qml:59
+msgid "Critical warning (%):"
+msgstr "Aviso crítico (%):"
+
+#: ui/configGeneral.qml:64
+msgid "Sound:"
+msgstr "Som:"
+
+#: ui/configGeneral.qml:65
+msgid "Play a sound with battery warnings"
+msgstr "Tocar um som nos avisos de bateria"
+
+#: ui/configGeneral.qml:69
+msgid "Low warning sound:"
+msgstr "Som do aviso baixo:"
+
+#: ui/configGeneral.qml:72 ui/configGeneral.qml:79
+msgid "KDE default, or the full path of a sound file"
+msgstr "Padrão da KDE, ou o caminho completo de um arquivo de som"
+
+#: ui/configGeneral.qml:76
+msgid "Critical warning sound:"
+msgstr "Som do aviso crítico:"
+
+#: ui/configGeneral.qml:84
+msgid "Appearance"
+msgstr "Aparência"
+
+#: ui/configGeneral.qml:88
+msgid "Icon:"
+msgstr "Ícone:"
+
+#: ui/configGeneral.qml:89
+msgid "Show the percentage on the icon"
+msgstr "Mostrar a porcentagem no ícone"
+
+#: ui/configGeneral.qml:93
+msgid "Hide from the system tray when the dongle is unplugged"
+msgstr "Esconder da bandeja quando o dongle estiver desconectado"
+
+#: ui/configGeneral.qml:98
+msgid "Advanced"
+msgstr "Avançado"
+
+#: ui/configGeneral.qml:102
+msgid "Backend command:"
+msgstr "Comando do script:"
+
+#: config/config.qml:11
+msgctxt "@title settings page"
+msgid "Headset"
+msgstr "Fone"
+
+#: config/config.qml:16
+msgctxt "@title settings page"
+msgid "Widget"
+msgstr "Widget"

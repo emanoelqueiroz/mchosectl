@@ -1,0 +1,67 @@
+# Maintainer: mchosectl contributors
+#
+# Local package for Arch Linux / CachyOS.  Usage:  makepkg -si
+# The files in this directory are generated copies of the sources in ../ ;
+# after editing one, run "updpkgsums" (pacman-contrib) before makepkg.
+
+pkgname=mchosectl
+pkgver=1.6.0
+pkgrel=1
+pkgdesc="Control MCHOSE wireless headsets (battery, voice prompt volume, auto power-off, equalizer) with a Plasma 6 widget"
+arch=('any')
+license=('MIT')
+depends=('python' 'hicolor-icon-theme')
+makedepends=('gettext')
+optdepends=('plasma-workspace: system tray widget'
+            'pipewire: sounds for notifications (pw-play)'
+            'libnotify: fallback notifications (notify-send)')
+conflicts=('mchose-headset-battery')
+install=mchosectl.install
+source=('mchosectl'
+        '70-mchosectl.rules'
+        'LICENSE'
+        'LICENSE-ICONS.md'
+        'metadata.json'
+        'main.qml'
+        'HeadsetBackend.qml'
+        'configHeadset.qml'
+        'configGeneral.qml'
+        'config.qml'
+        'main.xml'
+        'pt_BR.po'
+        'mchosectl.svg'
+        'mchosectl-symbolic.svg')
+sha256sums=('d482007533ee38a5998a0d3768416919ff413d0c5b6588adcd703c01c9b4ea21'
+            '4684de86dd99005091beb5e45174ad3de043a9b7645991cd99d801b59c01abf2'
+            '282d87b9d72cb35355660af719669444d464e1b70c580ee9e61418f18cdc4b12'
+            '5ac1e977478e76f73e2432a6da847f05821ba35e4bf326a71e928641505c75af'
+            '31f5105228cb55abf1a021f0485f5ab31887544e4c6639553c9d8ef720384774'
+            '23ff6f27e11bb760ca731bb3a6fa90d7f960dcbfde28c6daa944375b2c27e694'
+            '3f62d4569b3776d2a3e38bcdd1af239c8d50bd0870c7d02e7f90ec57f14bade0'
+            '229d6ac801e981e65d5739702920421311a7912e37ca6d5c92291340d024d031'
+            'b18073a97a793341a9dc4e042ce83c62dec9abc843d3a6b307f3eec54bc79b1d'
+            '80033dd81859aa8526401d0ca051e6ea7b01ae8c003ea752c08ca99ffe351c9e'
+            '26494ee846faee8599513ebf53ecef4361f1d97c2d73ba2ad40638073c16a248'
+            'd9deb81a1e23250e288cf5cc8b5995493ba5900cae4012ddedecacb68fac06e2'
+            '6e1cbe5caaad5293dceae4d308909040e25181cd46cd7777aaca75dbf37a5a1d'
+            'fc386d08eeed4730b87260e22cab916f660001e3daa4f1da44f80809ccdcb470')
+
+_plasmoid=com.github.mchosectl
+_domain=plasma_applet_$_plasmoid
+
+build() {
+    msgfmt -o "$_domain.mo" pt_BR.po
+}
+
+package() {
+    install -Dm755 mchosectl -t "$pkgdir/usr/bin/"
+    install -Dm644 70-mchosectl.rules -t "$pkgdir/usr/lib/udev/rules.d/"
+    install -Dm644 LICENSE LICENSE-ICONS.md -t "$pkgdir/usr/share/licenses/$pkgname/"
+    install -Dm644 mchosectl.svg mchosectl-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+
+    local dest="$pkgdir/usr/share/plasma/plasmoids/$_plasmoid"
+    install -Dm644 metadata.json -t "$dest/"
+    install -Dm644 main.qml HeadsetBackend.qml configHeadset.qml configGeneral.qml -t "$dest/contents/ui/"
+    install -Dm644 config.qml main.xml -t "$dest/contents/config/"
+    install -Dm644 "$_domain.mo" -t "$dest/contents/locale/pt_BR/LC_MESSAGES/"
+}

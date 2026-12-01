@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Let the logged-in user talk to MCHOSE headset dongles through hidraw (no root).
+# The file name must sort before 73-seat-late.rules so TAG+="uaccess" is applied.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3837", ATTRS{idProduct}=="6011|6013|6045|600d|600a", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="291d", ATTRS{idProduct}=="385d", TAG+="uaccess"

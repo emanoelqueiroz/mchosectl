@@ -1,0 +1,19 @@
+# makepkg output (pkg/ itself is tracked: PKGBUILD, .install and the source copies)
+/pkg/src/
+/pkg/pkg/
+*.pkg.tar.*
+*.src.tar.*
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Editors / OS
+*~
+*.swp
+.*.swp
+.vscode/
+.idea/
+.directory
+.DS_Store

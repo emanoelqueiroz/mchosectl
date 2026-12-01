@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    SPDX-FileCopyrightText: 2026 mchosectl contributors
+    SPDX-License-Identifier: MIT
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="command" type="String">
+      <!-- works whether installed as a package (/usr/bin) or with install.sh (~/.local/bin) -->
+      <default>PATH="$HOME/.local/bin:$PATH" mchosectl --json</default>
+    </entry>
+    <!-- new key (was "interval", 60 s): short so power on/off is noticed quickly -->
+    <entry name="pollInterval" type="Int">
+      <default>5</default>
+    </entry>
+    <entry name="notifyPower" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="showPercent" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="lowThreshold" type="Int">
+      <default>20</default>
+    </entry>
+    <entry name="criticalThreshold" type="Int">
+      <default>1</default>
+    </entry>
+    <entry name="playSound" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="lowSound" type="String">
+      <default></default>
+    </entry>
+    <entry name="criticalSound" type="String">
+      <default></default>
+    </entry>
+    <entry name="hideWhenAbsent" type="Bool">
+      <default>true</default>
+    </entry>
+  </group>
+</kcfg>

@@ -1,0 +1,863 @@
+#!/usr/bin/env python3
+"""
+mchosectl: battery level and settings for MCHOSE wireless headsets
+through the 2.4 GHz dongle (Linux, hidraw).
+
+Protocol notes (recovered from the MCHOSE HUB web bundle):
+
+  * Every wireless headset uses HID report 0x55 (85) with 63 data bytes.
+  * "mc" profile (V9 Pro 2, R9):
+        frame = AA 01 <flags> <len> <type hi> <type lo> <cmd> <body...> <checksum>
+        checksum is 0 unless flags == 1 (then XOR, see mc_checksum()).
+        read battery: type 00 01, cmd 0x0B
+            body[0] == 0  -> headset asleep / off
+            body[1]       -> bit 7 = charging, bits 0-6 = percent
+        spontaneous battery report: type 00 04, cmd 0x22 (same body)
+  * "blk" profile (S9 Pro, G9 Pro, V9, V9 Pro, X9) and
+    "v9turbo" profile (V9 Turbo, V9 Turbo+):
+        request [0x65, 0x01]; reply [0x65, percent, state]
+        state 2 = discharging, 3 = charging, 4 = full, 26 (0x1A) = asleep
+
+Battery reads never write anything to the headset. Settings commands
+(--voice, --voice-volume, --auto-off) are only sent while the headset is on,
+and every change is read back to confirm it.
+"""
+import argparse
+import atexit
+import contextlib
+import fcntl
+import glob
+import json
+import os
+import select
+import sys
+import time
+
+__version__ = "1.6.0"
+
+REPORT_ID = 0x55
+DATA_LEN = 63
+
+PRODUCTS = {
+    (0x3837, 0x6011): ("MCHOSE V9 Pro 2", "mc"),
+    (0x3837, 0x6013): ("MCHOSE R9", "mc"),
+    (0x291D, 0x385D): ("MCHOSE S9 Pro / G9 Pro / V9 / V9 Pro", "blk"),
+    (0x3837, 0x6045): ("MCHOSE X9", "blk"),
+    (0x3837, 0x600D): ("MCHOSE V9 Turbo", "v9turbo"),
+    (0x3837, 0x600A): ("MCHOSE V9 Turbo+", "v9turbo"),
+}
+
+# ------------------------------------------------------------------ MC protocol
+MC_START, MC_VERSION = 0xAA, 0x01
+MC_TYPE_REQUEST = (0x00, 0x01)
+MC_TYPE_RESPONSE = (0x00, 0x01)
+MC_TYPE_SET = (0x00, 0x02)
+MC_TYPE_NOTIFY = (0x00, 0x04)
+MC_CMD_READ_BATTERY = 0x0B
+MC_CMD_NOTIFY_BATTERY = 0x22
+# Note: the MCHOSE app also has "state" (0x00) and "voice prompt on/off" (0x02)
+# commands, but they belong to its speakers; the V9 Pro 2 ignores both. Its
+# voice prompts can only be made quieter (volume 1..16), not turned off.
+MC_CMD_READ_PROMPT_VOLUME = 0x0D  # body[0] = volume 1..16
+MC_CMD_SET_PROMPT_VOLUME = 0x21   # SET [1..16]
+MC_CMD_READ_AUTO_OFF = 0x0E       # body = minutes (uint16 big-endian), 0 = never
+MC_CMD_SET_AUTO_OFF = 0x1A        # SET [hi, lo]
+
+# Equalizer: 3 modes (slots) stored in the headset, each a parametric EQ.
+MC_EQ_MODES = 3
+MC_CMD_EQ_SET_MODE = 0x01         # SET [mode]
+MC_CMD_EQ_READ_STATE = 0x04       # REQUEST [mode, what] -> [mode, what, ...]
+MC_CMD_EQ_READ_NAME = 0x05        # REQUEST [mode] -> [mode, utf-8 name, 0]
+MC_CMD_EQ_READ_MODE = 0x0C        # REQUEST [] -> [mode]
+MC_CMD_EQ_SET_ALL_GAIN = 0x12     # SET [mode, n, int16 gain*10 ...]
+MC_CMD_EQ_RESTORE = 0x19          # SET [mode] -> factory values for that mode
+EQ_GET_ENABLE, EQ_GET_TYPE, EQ_GET_Q, EQ_GET_GAIN, EQ_GET_FC = 250, 251, 252, 253, 254
+EQ_FILTER_TYPES = {0: "peaking", 1: "high-pass", 2: "low-pass", 3: "low-shelf", 4: "high-shelf"}
+EQ_GAIN_MIN, EQ_GAIN_MAX = -12.0, 12.0
+
+
+def mc_checksum(flags, length, mtype, subcmd, body):
+    if flags != 1:
+        return 0
+    c = flags ^ length ^ mtype[0] ^ mtype[1]
+    seq = [subcmd] + list(body)
+    for i in range(length):
+        c ^= seq[i] if i < len(seq) else 0
+    return c
+
+
+def mc_build(mtype, subcmd, body=()):
+    body = list(body)
+    length = len(body) + 1
+    f = bytearray(DATA_LEN)
+    f[0], f[1], f[2], f[3] = MC_START, MC_VERSION, 0, length
+    f[4], f[5], f[6] = mtype[0], mtype[1], subcmd
+    f[7:7 + len(body)] = bytes(body)
+    f[7 + len(body)] = mc_checksum(0, length, mtype, subcmd, body)
+    return bytes(f)
+
+
+def mc_split(data):
+    """Validate an MC frame and return (type, cmd, body), or None."""
+    if len(data) < 8 or data[0] != MC_START or data[1] != MC_VERSION:
+        return None
+    length = data[3]
+    end = 6 + length
+    if length < 1 or end >= len(data):
+        return None
+    mtype, subcmd = (data[4], data[5]), data[6]
+    body = bytes(data[7:end])
+    if data[end] != mc_checksum(data[2], length, mtype, subcmd, body):
+        return None
+    return mtype, subcmd, body
+
+
+def mc_parse(data):
+    """Battery reply or battery notification -> dict, anything else -> None."""
+    frame = mc_split(data)
+    if frame is None:
+        return None
+    mtype, subcmd, body = frame
+    if not ((mtype == MC_TYPE_RESPONSE and subcmd == MC_CMD_READ_BATTERY) or
+            (mtype == MC_TYPE_NOTIFY and subcmd == MC_CMD_NOTIFY_BATTERY)):
+        return None
+    if len(body) < 2:
+        return None
+    if body[0] == 0:
+        return {"status": "sleep", "percent": None}
+    pct = body[1] & 0x7F
+    charging = bool(body[1] >> 7 & 1)
+    status = "charging" if charging else ("full" if pct == 100 else "discharging")
+    return {"status": status, "percent": pct}
+
+
+def mc_response_body(subcmd, prefix=()):
+    """Parser that accepts only the RESPONSE to `subcmd` whose body starts with
+    `prefix` (e.g. the EQ mode that was asked for) and returns that body."""
+    prefix = bytes(prefix)
+
+    def parse(data):
+        frame = mc_split(data)
+        if frame is None:
+            return None
+        mtype, cmd, body = frame
+        if mtype != MC_TYPE_RESPONSE or cmd != subcmd or not body.startswith(prefix):
+            return None
+        return body
+    return parse
+
+
+def int16be(b, o):
+    v = (b[o] << 8) | b[o + 1]
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def eq_bulk_values(body, width, conv):
+    """Decode an EQ "all values" reply: [mode, what, count, (packet), values...]."""
+    if len(body) < 3:
+        return None
+    count = body[2]
+    start = 4 if len(body) >= 4 + count * width else 3
+    return [conv(body, start + i * width) for i in range(count)
+            if start + (i + 1) * width <= len(body)]
+
+
+# ------------------------------------------------------- BLK / V9 Turbo profiles
+BLK_CMD_BATTERY = 0x65
+
+
+def blk_build():
+    f = bytearray(DATA_LEN)
+    f[0], f[1] = BLK_CMD_BATTERY, 0x01
+    return bytes(f)
+
+
+def blk_parse(data):
+    if len(data) < 3 or data[0] != BLK_CMD_BATTERY:
+        return None
+    pct, st = data[1], data[2]
+    if st == 26:
+        return {"status": "sleep", "percent": None}
+    status = {2: "discharging", 3: "charging", 4: "full"}.get(st, "unknown")
+    return {"status": status, "percent": pct if 0 <= pct <= 100 else None}
+
+
+PROTOCOLS = {
+    "mc": (lambda: mc_build(MC_TYPE_REQUEST, MC_CMD_READ_BATTERY), mc_parse),
+    "blk": (blk_build, blk_parse),
+    "v9turbo": (blk_build, blk_parse),
+}
+
+# ----------------------------------------------------------------------- hidraw
+
+
+def hidraw_info(node):
+    """(vid, pid, declares_report_0x55) for /dev/hidrawN, or None."""
+    sysdir = f"/sys/class/hidraw/{os.path.basename(node)}/device"
+    vid = pid = None
+    try:
+        with open(f"{sysdir}/uevent") as fh:
+            for line in fh:
+                if line.startswith("HID_ID="):
+                    _, v, p = line.strip().split("=", 1)[1].split(":")
+                    vid, pid = int(v, 16), int(p, 16)
+    except OSError:
+        return None
+    try:
+        with open(f"{sysdir}/report_descriptor", "rb") as fh:
+            desc = fh.read()
+    except OSError:
+        desc = b""
+    return vid, pid, has_report_id(desc, REPORT_ID)
+
+
+def has_report_id(desc, rid):
+    """Walk a HID report descriptor looking for a Report ID item (tag 0x85)."""
+    i = 0
+    while i < len(desc):
+        b = desc[i]
+        if b == 0xFE:  # long item
+            if i + 1 >= len(desc):
+                break
+            i += 3 + desc[i + 1]
+            continue
+        size = (0, 1, 2, 4)[b & 3]
+        if (b & 0xFC) == 0x84 and size >= 1 and i + 1 < len(desc) and desc[i + 1] == rid:
+            return True
+        i += 1 + size
+    return False
+
+
+def find_devices(all_interfaces=False):
+    out = []
+    for node in sorted(glob.glob("/dev/hidraw*"), key=lambda p: int(p[11:] or 0)):
+        info = hidraw_info(node)
+        if not info:
+            continue
+        vid, pid, has55 = info
+        if (vid, pid) in PRODUCTS:
+            out.append((node, vid, pid, has55))
+    if all_interfaces:
+        return out
+    # Only talk to the interface that declares report 0x55; the dongle's other
+    # interfaces (e.g. volume buttons) must not receive this packet. If no
+    # descriptor could be read at all, fall back to trying every interface.
+    with55 = [d for d in out if d[3]]
+    return with55 or out
+
+
+@contextlib.contextmanager
+def device_lock(timeout=15.0):
+    """Keep two processes (widget + terminal) from talking to the dongle at once."""
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                        f"mchosectl-{os.getuid()}.lock")
+    with open(path, "w") as fh:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("another process is using the dongle")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+# One open file per hidraw node for the whole run: opening and closing the
+# device for every question made a full settings read noticeably slower.
+_open_fds = {}
+
+
+def _fd(node):
+    fd = _open_fds.get(node)
+    if fd is None:
+        fd = os.open(node, os.O_RDWR | os.O_NONBLOCK)
+        _open_fds[node] = fd
+    return fd
+
+
+@atexit.register
+def _close_fds():
+    for fd in _open_fds.values():
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    _open_fds.clear()
+
+
+def _debug(node, what, data, t0=None):
+    ms = f" +{(time.monotonic() - t0) * 1000:.0f} ms" if t0 is not None else ""
+    print(f"[{node}] {what} {data[:24].hex(' ')}{ms}", file=sys.stderr)
+
+
+def _drain(fd):
+    """Drop stale reports still queued."""
+    while select.select([fd], [], [], 0)[0]:
+        try:
+            os.read(fd, 256)
+        except BlockingIOError:
+            break
+
+
+def wait_for(node, parse, timeout, debug=False, t0=None):
+    """Return the first input report `parse` accepts within `timeout` seconds (or None)."""
+    fd = _fd(node)
+    deadline = time.monotonic() + timeout
+    while (left := deadline - time.monotonic()) > 0:
+        if not select.select([fd], [], [], left)[0]:
+            break
+        try:
+            rep = os.read(fd, 256)
+        except BlockingIOError:
+            continue
+        if debug:
+            _debug(node, "RX", rep, t0)
+        if not rep or rep[0] != REPORT_ID:
+            continue
+        res = parse(rep[1:])
+        if res is not None:
+            return res
+    return None
+
+
+def send_only(node, request, debug=False):
+    fd = _fd(node)
+    _drain(fd)
+    pkt = bytes([REPORT_ID]) + request
+    if debug:
+        _debug(node, "TX", pkt)
+    os.write(fd, pkt)
+
+
+# The dongle answers in a few milliseconds; a question it ignores used to cost
+# 3 x 1 s. Now it costs at most 3 x 0.4 s.
+def transact(node, request, parse, timeout=0.4, retries=3, debug=False):
+    """Send `request` and return the first input report `parse` accepts (or None)."""
+    fd = _fd(node)
+    _drain(fd)
+    pkt = bytes([REPORT_ID]) + request
+    for _ in range(retries):
+        t0 = time.monotonic()
+        if debug:
+            _debug(node, "TX", pkt)
+        os.write(fd, pkt)
+        res = wait_for(node, parse, timeout, debug, t0)
+        if res is not None:
+            return res
+        if debug:
+            print(f"[{node}] no answer after {timeout * 1000:.0f} ms", file=sys.stderr)
+    return None
+
+
+def read_battery(debug=False):
+    """Always returns a dict with at least "status" and "percent"."""
+    devs = find_devices()
+    if not devs:
+        return {"status": "absent", "percent": None, "message": "MCHOSE dongle not found"}
+    errors = []
+    denied = False
+    for node, vid, pid, _ in devs:
+        name, proto = PRODUCTS[(vid, pid)]
+        build, parse = PROTOCOLS[proto]
+        try:
+            res = transact(node, build(), parse, debug=debug)
+        except PermissionError:
+            denied = True
+            errors.append(f"{node}: permission denied (is the udev rule installed?)")
+            continue
+        except OSError as e:
+            errors.append(f"{node}: {e.strerror or e}")
+            continue
+        if res is not None:
+            res.update(device=name, node=node, protocol=proto, usb_id=f"{vid:04x}:{pid:04x}")
+            return res
+        errors.append(f"{node}: no response")
+    return {"status": "permission" if denied else "error", "percent": None,
+            "message": "; ".join(errors)}
+
+
+# ------------------------------------------------------------------ MC settings
+
+
+class SettingsError(Exception):
+    """`code` is stable and meant for programs (the Plasma widget translates it)."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def mc_device():
+    devs = [d for d in find_devices() if PRODUCTS[(d[1], d[2])][1] == "mc"]
+    if not devs:
+        if find_devices():
+            raise SettingsError("unsupported", "settings are only supported on the V9 Pro 2 / R9")
+        raise SettingsError("absent", "MCHOSE dongle not found")
+    node, vid, pid, _ = devs[0]
+    return node, PRODUCTS[(vid, pid)][0]
+
+
+def _io_guard(node, fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except PermissionError:
+        raise SettingsError("permission", f"{node}: permission denied (is the udev rule installed?)")
+    except OSError as e:
+        raise SettingsError("io", f"{node}: I/O error ({e.strerror or e})")
+
+
+def mc_read(node, subcmd, debug=False, body=(), prefix=()):
+    return _io_guard(node, transact, node, mc_build(MC_TYPE_REQUEST, subcmd, body),
+                     mc_response_body(subcmd, prefix), debug=debug)
+
+
+def mc_set(node, subcmd, body, debug=False):
+    _io_guard(node, send_only, node, mc_build(MC_TYPE_SET, subcmd, body), debug=debug)
+    time.sleep(0.2)
+
+
+def mc_awake_device(debug=False):
+    """Settings are only written while the headset is on; otherwise they would be lost."""
+    node, _ = mc_device()
+    bat = _io_guard(node, transact, node, mc_build(MC_TYPE_REQUEST, MC_CMD_READ_BATTERY),
+                    mc_parse, debug=debug)
+    if bat is None:
+        raise SettingsError("no_response", "the dongle did not respond")
+    if bat["status"] == "sleep":
+        raise SettingsError("asleep", "the headset is off; turn it on to change settings")
+    return node
+
+
+def cache_path():
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"mchosectl-{os.getuid()}-settings.json")
+
+
+def save_cache(settings):
+    try:
+        tmp = cache_path() + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(settings, fh)
+        os.replace(tmp, cache_path())
+    except OSError:
+        pass
+
+
+def load_cache():
+    try:
+        with open(cache_path()) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def read_settings(debug=False, details=False):
+    node, name = mc_device()
+    out = {"device": name, "voice_volume": None, "auto_off_minutes": None}
+    vol = mc_read(node, MC_CMD_READ_PROMPT_VOLUME, debug)
+    if vol:
+        out["voice_volume"] = vol[0]
+    ao = mc_read(node, MC_CMD_READ_AUTO_OFF, debug)
+    if ao and len(ao) >= 2:
+        out["auto_off_minutes"] = ao[0] << 8 | ao[1]
+    if out["voice_volume"] is None and out["auto_off_minutes"] is None:
+        raise SettingsError("asleep", "the headset did not respond (is it on?)")
+    # Each question takes ~120 ms over the radio link, so what practically never
+    # changes (mode names, band frequencies) is remembered between runs.
+    static = {} if details else ((load_cache() or {}).get("_static") or {})
+    out["eq"] = read_eq(node, debug, details, static)
+    save_cache(dict(out, _static=static))
+    return out
+
+
+def mc_notify_body(subcmd):
+    """Parser for the NOTIFY the headset sends after a change (its acknowledgement)."""
+    def parse(data):
+        frame = mc_split(data)
+        if frame is None:
+            return None
+        mtype, cmd, body = frame
+        return body if (mtype == MC_TYPE_NOTIFY and cmd == subcmd) else None
+    return parse
+
+
+def set_voice_volume(volume, debug=False):
+    if not 1 <= volume <= 16:
+        raise SettingsError("invalid", "voice prompt volume must be between 1 and 16")
+    node = mc_awake_device(debug)
+    mc_set(node, MC_CMD_SET_PROMPT_VOLUME, [volume], debug)
+    v = mc_read(node, MC_CMD_READ_PROMPT_VOLUME, debug)
+    return None if not v else v[0] == volume
+
+
+def set_auto_off(minutes, debug=False):
+    if not 0 <= minutes <= 65535:
+        raise SettingsError("invalid", "minutes must be between 0 (never) and 65535")
+    node = mc_awake_device(debug)
+    mc_set(node, MC_CMD_SET_AUTO_OFF, [minutes >> 8 & 0xFF, minutes & 0xFF], debug)
+    ao = mc_read(node, MC_CMD_READ_AUTO_OFF, debug)
+    return None if not ao or len(ao) < 2 else (ao[0] << 8 | ao[1]) == minutes
+
+
+# ------------------------------------------------------------------- equalizer
+
+
+def eq_read_mode(node, debug=False):
+    r = mc_read(node, MC_CMD_EQ_READ_MODE, debug)
+    return r[0] if r else None
+
+
+def eq_read_values(node, mode, what, debug=False):
+    body = mc_read(node, MC_CMD_EQ_READ_STATE, debug, body=[mode, what], prefix=[mode, what])
+    if body is None:
+        return None
+    if what == EQ_GET_FC:
+        return eq_bulk_values(body, 2, lambda b, o: (b[o] << 8) | b[o + 1])
+    if what == EQ_GET_GAIN:
+        return eq_bulk_values(body, 2, lambda b, o: round(int16be(b, o) / 10, 1))
+    if what == EQ_GET_Q:
+        return eq_bulk_values(body, 1, lambda b, o: b[o] / 10)
+    if what == EQ_GET_TYPE:
+        return eq_bulk_values(body, 1, lambda b, o: b[o])
+    if what == EQ_GET_ENABLE:
+        return eq_bulk_values(body, 1, lambda b, o: b[o] == 1)
+    return None
+
+
+def eq_read_name(node, mode, debug=False):
+    body = mc_read(node, MC_CMD_EQ_READ_NAME, debug, body=[mode], prefix=[mode])
+    if body is None:
+        return None
+    raw = body[1:]
+    end = raw.find(0)
+    return (raw if end < 0 else raw[:end]).decode("utf-8", "replace").strip()
+
+
+def read_eq(node, debug=False, details=False, static=None):
+    """{"mode", "modes": [{"index", "name"}], "bands": [{"fc", "gain", "q", "type", "enabled"}]}
+    for the active mode, or None when the headset does not answer EQ queries.
+
+    `static` (updated in place) remembers mode names and, per mode, the band
+    frequencies and on/off flags, so a normal read only asks for the mode and
+    the gains. Q and filter type are only read with `details`."""
+    static = {} if static is None else static
+    mode = eq_read_mode(node, debug)
+    if mode is None:
+        return None
+    names = static.get("names")
+    if not isinstance(names, list) or len(names) != MC_EQ_MODES:
+        names = [eq_read_name(node, m, debug) or "" for m in range(MC_EQ_MODES)]
+        static["names"] = names
+    modes = [{"index": m, "name": names[m]} for m in range(MC_EQ_MODES)]
+
+    gains = eq_read_values(node, mode, EQ_GET_GAIN, debug) or []
+    per_mode = static.setdefault("bands", {})
+    known = per_mode.get(str(mode)) or {}
+    fcs, enabled = known.get("fc"), known.get("enabled")
+    if not (isinstance(fcs, list) and isinstance(enabled, list)
+            and len(fcs) == len(gains) == len(enabled)):
+        fcs = eq_read_values(node, mode, EQ_GET_FC, debug) or []
+        enabled = eq_read_values(node, mode, EQ_GET_ENABLE, debug) or []
+        if fcs and len(fcs) == len(gains):
+            per_mode[str(mode)] = {"fc": fcs, "enabled": enabled}
+    qs = (eq_read_values(node, mode, EQ_GET_Q, debug) or []) if details else []
+    types = (eq_read_values(node, mode, EQ_GET_TYPE, debug) or []) if details else []
+
+    bands = []
+    for i in range(min(len(fcs), len(gains))):
+        bands.append({
+            "fc": fcs[i],
+            "gain": gains[i],
+            "q": qs[i] if i < len(qs) else None,
+            "type": EQ_FILTER_TYPES.get(types[i], "unknown") if i < len(types) else None,
+            "enabled": enabled[i] if i < len(enabled) else None,
+        })
+    return {"mode": mode, "modes": modes, "bands": bands}
+
+
+def forget_static(what=None, mode=None):
+    """Drop remembered EQ data after a change that may alter it."""
+    cache = load_cache()
+    if not cache or "_static" not in cache:
+        return
+    st = cache["_static"]
+    if what == "names":
+        st.pop("names", None)
+    elif what == "bands" and mode is not None:
+        (st.get("bands") or {}).pop(str(mode), None)
+    else:
+        cache["_static"] = {}
+    save_cache(cache)
+
+
+MC_CMD_EQ_SET_NAME = 0x18           # SET [mode, utf-8 name] (max 54 bytes)
+EQ_NAME_MAX_BYTES = 54
+
+
+def set_eq_name(name, debug=False):
+    """Rename the active EQ mode (stored in the headset)."""
+    raw = name.strip().encode("utf-8")
+    while len(raw) > EQ_NAME_MAX_BYTES:          # cut on a character boundary
+        raw = raw[:-1]
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+    if not raw:
+        raise SettingsError("invalid", "the mode name cannot be empty")
+    node = mc_awake_device(debug)
+    mode = eq_read_mode(node, debug)
+    if mode is None:
+        raise SettingsError("no_response", "the headset did not report its EQ mode")
+    mc_set(node, MC_CMD_EQ_SET_NAME, [mode] + list(raw), debug)
+    forget_static("names")
+    after = eq_read_name(node, mode, debug)
+    return None if after is None else after == raw.decode("utf-8")
+
+
+def set_eq_mode(mode, debug=False):
+    if not 0 <= mode < MC_EQ_MODES:
+        raise SettingsError("invalid", f"EQ mode must be between 1 and {MC_EQ_MODES}")
+    node = mc_awake_device(debug)
+    mc_set(node, MC_CMD_EQ_SET_MODE, [mode], debug)
+    current = eq_read_mode(node, debug)
+    return None if current is None else current == mode
+
+
+def set_eq_gains(gains, debug=False):
+    """Set the gain of every band of the active mode, keeping frequencies, Q and filter types."""
+    node = mc_awake_device(debug)
+    mode = eq_read_mode(node, debug)
+    if mode is None:
+        raise SettingsError("no_response", "the headset did not report its EQ mode")
+    current = eq_read_values(node, mode, EQ_GET_GAIN, debug)
+    if not current:
+        raise SettingsError("no_response", "the headset did not report its EQ bands")
+    if len(gains) != len(current):
+        raise SettingsError("invalid", f"this EQ mode has {len(current)} bands; got {len(gains)} gains")
+    gains = [round(min(EQ_GAIN_MAX, max(EQ_GAIN_MIN, float(g))), 1) for g in gains]
+    body = [mode, len(gains)]
+    for g in gains:
+        v = int(round(g * 10)) & 0xFFFF
+        body += [v >> 8, v & 0xFF]
+    mc_set(node, MC_CMD_EQ_SET_ALL_GAIN, body, debug)
+    after = eq_read_values(node, mode, EQ_GET_GAIN, debug)
+    return None if after is None else after == gains
+
+
+def restore_eq(debug=False):
+    """Restore the active EQ mode to its factory values."""
+    node = mc_awake_device(debug)
+    mode = eq_read_mode(node, debug)
+    if mode is None:
+        raise SettingsError("no_response", "the headset did not report its EQ mode")
+    mc_set(node, MC_CMD_EQ_RESTORE, [mode], debug)
+    forget_static("bands", mode)
+    return True
+
+
+# ------------------------------------------------------------------------- CLI
+
+
+def describe_state(res):
+    if res.get("percent") is not None:
+        return f"ON, {res['percent']}% ({STATUS_TEXT.get(res['status'], res['status'])})"
+    if res["status"] == "sleep":
+        return "OFF (or asleep)"
+    return res.get("message") or res["status"]
+
+
+def listen(poll=2.0, debug=False):
+    """Watch the dongle: print every report it sends on any of its interfaces, and
+    poll the battery every `poll` seconds to show when the headset turns on or off.
+
+    The headset does not announce power on/off by itself, so the poll is what
+    detects it (the MCHOSE app does the same)."""
+    nodes = [n for n, *_ in find_devices(all_interfaces=True)]
+    if not nodes:
+        sys.exit("MCHOSE dongle not found")
+    fds = {}
+    for n in nodes:
+        try:
+            fds[os.open(n, os.O_RDONLY | os.O_NONBLOCK)] = n
+        except OSError as e:
+            print(f"cannot open {n}: {e.strerror or e}", file=sys.stderr)
+    if not fds:
+        sys.exit("no dongle interface could be opened (is the udev rule installed?)")
+    print("Watching", ", ".join(fds.values()),
+          f"- turn the headset on and off; state is checked every {poll:g} s (Ctrl+C to quit)", flush=True)
+    last_state = None
+    next_poll = 0.0
+    try:
+        while True:
+            now = time.monotonic()
+            if now >= next_poll:
+                next_poll = now + poll
+                try:
+                    with device_lock():
+                        state = describe_state(read_battery(debug=debug))
+                except TimeoutError:
+                    state = last_state
+                if state != last_state:
+                    print(f"{time.strftime('%H:%M:%S')} headset: {state}", flush=True)
+                    last_state = state
+            ready = select.select(list(fds), [], [], max(0.0, next_poll - time.monotonic()))[0]
+            for fd in ready:
+                try:
+                    rep = os.read(fd, 256)
+                except BlockingIOError:
+                    continue
+                note = ""
+                if rep[:1] == bytes([REPORT_ID]):
+                    frame = mc_split(rep[1:])
+                    if frame and frame[0] == MC_TYPE_NOTIFY:
+                        note = f"  <- notification, cmd 0x{frame[1]:02x}"
+                    elif frame and frame[0] == MC_TYPE_RESPONSE:
+                        continue      # reply to our own poll, already summarised above
+                print(f"{time.strftime('%H:%M:%S')} {fds[fd]} {rep[:24].hex(' ')}{note}", flush=True)
+    except KeyboardInterrupt:
+        pass
+
+
+STATUS_TEXT = {"charging": "charging", "full": "fully charged", "discharging": "on battery",
+               "sleep": "headset off or asleep", "unknown": "unknown state"}
+
+
+def run_settings(a):
+    if a.cached:
+        # Last successful read, for an instant first paint in the widget.
+        s = load_cache()
+        if s:
+            s.pop("_static", None)
+        print(json.dumps(dict(s, cached=True) if s else {"error": "no cached settings", "code": "no_cache"}))
+        return 0 if s else 1
+
+    t_start = time.monotonic()
+    changes = []
+    try:
+        with device_lock():
+            if a.voice_volume is not None:
+                changes.append(("voice prompt volume", set_voice_volume(a.voice_volume, a.debug)))
+            if a.auto_off is not None:
+                changes.append(("auto power-off", set_auto_off(a.auto_off, a.debug)))
+            if a.eq_mode is not None:
+                changes.append(("EQ mode", set_eq_mode(a.eq_mode - 1, a.debug)))
+            if a.eq_reset:
+                changes.append(("EQ reset", restore_eq(a.debug)))
+            if a.eq_gains is not None:
+                changes.append(("EQ gains", set_eq_gains(a.eq_gains, a.debug)))
+            if a.eq_name is not None:
+                changes.append(("EQ mode name", set_eq_name(a.eq_name, a.debug)))
+            s = read_settings(a.debug, details=not a.json)
+    except SettingsError as e:
+        err = {"error": str(e), "code": e.code}
+    except TimeoutError as e:
+        err = {"error": str(e), "code": "busy"}
+    else:
+        err = None
+    if a.debug:
+        print(f"total: {(time.monotonic() - t_start) * 1000:.0f} ms", file=sys.stderr)
+    return print_settings(a, changes, s if err is None else None, err)
+
+
+def print_settings(a, changes, s, err):
+    if err:
+        if a.json:
+            print(json.dumps(err))
+        else:
+            print(err["error"], file=sys.stderr)
+        return 1
+
+    s["changes"] = {k: v for k, v in changes}
+    if a.json:
+        print(json.dumps(s))
+        return 0
+    for what, ok in changes:
+        print(f"{what}: " + {True: "changed", False: "the headset rejected the value",
+                             None: "sent (could not confirm)"}[ok])
+    vol, ao = s["voice_volume"], s["auto_off_minutes"]
+    print(s["device"])
+    print(f"  voice prompts:  volume {'?' if vol is None else vol}/16")
+    print(f"  auto power-off: {'?' if ao is None else ('never' if ao == 0 else f'after {ao} min')}")
+    eq = s.get("eq")
+    if not eq:
+        print("  equalizer:      ?")
+        return 0
+    names = ", ".join(f"{m['index'] + 1}={m['name'] or '?'}" for m in eq["modes"])
+    print(f"  equalizer:      mode {eq['mode'] + 1} of {MC_EQ_MODES} ({names})")
+    for i, b in enumerate(eq["bands"], 1):
+        fc = f"{b['fc'] / 1000:g} kHz" if b["fc"] >= 1000 else f"{b['fc']} Hz"
+        q = "" if b["q"] is None else f"  Q {b['q']:.1f}"
+        kind = "" if b["type"] in (None, "peaking") else f"  {b['type']}"
+        off = "  (off)" if b["enabled"] is False else ""
+        print(f"    band {i:>2}: {fc:>9}  {b['gain']:+5.1f} dB{q}{kind}{off}")
+    return 0
+
+
+def parse_gains(text):
+    try:
+        return [float(x) for x in text.replace(";", ",").split(",") if x.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError("use comma-separated numbers, e.g. 3,1.5,0,-2")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Battery level and settings for MCHOSE wireless headsets.",
+                                 allow_abbrev=False)
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    ap.add_argument("--json", action="store_true", help="machine-readable output (used by the widget)")
+    ap.add_argument("--debug", action="store_true", help="print the raw bytes sent and received")
+    ap.add_argument("--list", action="store_true", help="list the dongle's hidraw interfaces")
+    ap.add_argument("--listen", action="store_true",
+                    help="watch the dongle: headset on/off and every report it sends")
+    g = ap.add_argument_group("settings (V9 Pro 2 / R9)")
+    g.add_argument("--settings", action="store_true",
+                   help="show voice prompts, auto power-off and equalizer")
+    g.add_argument("--voice-volume", type=int, metavar="1-16", help="voice prompt volume (the V9 Pro 2 cannot turn them off; 1 is the quietest)")
+    g.add_argument("--auto-off", type=int, metavar="MIN",
+                   help="power off after MIN idle minutes (0 = never)")
+    g.add_argument("--eq-mode", type=int, choices=range(1, MC_EQ_MODES + 1), metavar=f"1-{MC_EQ_MODES}",
+                   help="switch to EQ mode N (the modes are stored in the headset)")
+    g.add_argument("--eq-gains", type=parse_gains, metavar="G1,G2,...",
+                   help=f"gain of every band of the active mode, in dB ({EQ_GAIN_MIN:g} to {EQ_GAIN_MAX:+g})")
+    g.add_argument("--eq-reset", action="store_true", help="restore the active EQ mode to factory values")
+    g.add_argument("--eq-name", metavar="NAME", help="rename the active EQ mode (stored in the headset)")
+    g.add_argument("--cached", action="store_true",
+                   help="with --settings: print the last successful read instantly, without asking the headset")
+    a = ap.parse_args()
+
+    if (a.settings or a.voice_volume is not None or a.auto_off is not None
+            or a.eq_mode is not None or a.eq_gains is not None or a.eq_reset or a.eq_name is not None):
+        sys.exit(run_settings(a))
+
+    if a.list:
+        for node, vid, pid, has55 in find_devices(all_interfaces=True):
+            print(f"{node}  {vid:04x}:{pid:04x}  {PRODUCTS[(vid, pid)][0]}  report_0x55={has55}")
+        return
+    if a.listen:
+        listen(debug=a.debug)
+        return
+
+    try:
+        with device_lock():
+            res = read_battery(debug=a.debug)
+    except TimeoutError as e:
+        res = {"status": "busy", "percent": None, "message": str(e)}
+
+    if a.json:
+        print(json.dumps(res))
+    elif res.get("percent") is not None:
+        print(f"{res['device']}: {res['percent']}% ({STATUS_TEXT.get(res['status'], res['status'])})")
+    elif res["status"] == "sleep":
+        print(f"{res['device']}: {STATUS_TEXT['sleep']}")
+    else:
+        print(res.get("message", res["status"]), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "com.github.mchosectl",
+        "Name": "MCHOSE Headset",
+        "Name[pt_BR]": "Fone MCHOSE",
+        "Description": "Battery, voice prompt volume and equalizer of MCHOSE wireless headsets",
+        "Description[pt_BR]": "Bateria, volume dos avisos de voz e equalizador dos fones sem fio MCHOSE",
+        "Icon": "mchosectl",
+        "Category": "System Information",
+        "License": "MIT",
+        "Version": "1.6.0",
+        "Authors": [ { "Name": "mchosectl contributors" } ]
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}
