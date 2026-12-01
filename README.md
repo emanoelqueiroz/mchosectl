@@ -151,14 +151,6 @@ The package compiles them with `msgfmt`. A precompiled copy lives in `contents/l
 - **"no response":** run `mchosectl --debug` and look at the bytes.
 - **The widget does not load:** `journalctl --user -b | grep -i mchose`.
 
-## Upgrading from `mchose-battery`
-
-Earlier versions of this project were called `mchose-battery`, and the widget id was `com.github.mchosebattery`.
-- **pacman:** the package declares `conflicts=('mchose-headset-battery')`, so pacman offers to replace the old package.
-- **`install.sh`:** removes the old command, widget and udev rule on its own.
-
-After upgrading, add the widget to the tray again.
-
 ## License
 
 MIT. See `LICENSE`.
