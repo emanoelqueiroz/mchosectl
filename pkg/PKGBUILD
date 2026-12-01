@@ -15,7 +15,6 @@ makedepends=('gettext')
 optdepends=('plasma-workspace: system tray widget'
             'pipewire: sounds for notifications (pw-play)'
             'libnotify: fallback notifications (notify-send)')
-conflicts=('mchose-headset-battery')
 install=mchosectl.install
 source=('mchosectl'
         '70-mchosectl.rules'

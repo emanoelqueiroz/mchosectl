@@ -10,47 +10,24 @@ cd "$(dirname "$0")"
 
 ID=com.github.mchosectl
 RULE=/etc/udev/rules.d/70-mchosectl.rules
-
-# Names used by earlier versions of this project (mchose-battery).
-LEGACY_IDS=(org.kde.plasma.mchosebattery com.github.mchosebattery)
-LEGACY_BIN="$HOME/.local/bin/mchose-battery"
-LEGACY_RULE=/etc/udev/rules.d/70-mchose-headset.rules
-
-remove_legacy() {
-    local id
-    for id in "${LEGACY_IDS[@]}"; do
-        kpackagetool6 -t Plasma/Applet -r "$id" &>/dev/null || true
-    done
-    rm -f "$LEGACY_BIN"
-    if [[ -e "$LEGACY_RULE" ]]; then
-        sudo rm -f "$LEGACY_RULE"
-    fi
-}
-
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
 
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f "$HOME/.local/bin/mchosectl" "$ICON_DIR/mchosectl.svg" "$ICON_DIR/mchosectl-symbolic.svg"
     kpackagetool6 -t Plasma/Applet -r "$ID" &>/dev/null || true
     sudo rm -f "$RULE"
-    remove_legacy
     sudo udevadm control --reload-rules
     echo "Removed. Restart Plasma: systemctl --user restart plasma-plasmashell"
     exit 0
 fi
 
-for pkg in mchosectl mchose-headset-battery; do
-    if pacman -Qq "$pkg" &>/dev/null; then
-        echo "The '$pkg' package is installed with pacman; remove it first (sudo pacman -R $pkg)" \
-             "or keep using the package instead of this script." >&2
-        exit 1
-    fi
-done
+if pacman -Qq mchosectl &>/dev/null; then
+    echo "The 'mchosectl' package is installed with pacman; remove it first (sudo pacman -R mchosectl)" \
+         "or keep using the package instead of this script." >&2
+    exit 1
+fi
 command -v python3 >/dev/null || { echo "Python is required: sudo pacman -S python" >&2; exit 1; }
 command -v kpackagetool6 >/dev/null || { echo "kpackagetool6 not found (is Plasma 6 installed?)" >&2; exit 1; }
-
-echo "==> Removing files from earlier versions (if any)"
-remove_legacy
 
 echo "==> Backend: ~/.local/bin/mchosectl"
 install -Dm755 mchosectl "$HOME/.local/bin/mchosectl"
