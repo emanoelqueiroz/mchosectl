@@ -1,6 +1,9 @@
 # mchosectl
 
-Control MCHOSE wireless headsets on Linux, with a KDE Plasma 6 system tray widget.
+Unofficial tool to control MCHOSE wireless headsets on Linux, with a KDE Plasma 6 system tray widget.
+
+> [!NOTE]
+> This is an unofficial community project. It is not affiliated with, endorsed by or supported by MCHOSE. "MCHOSE" and the model names are trademarks of their respective owner and are used here only to identify the supported hardware.
 
 Shows the battery level of MCHOSE wireless headsets (2.4 GHz dongle) in the Plasma system tray. On the V9 Pro 2 and R9 it also controls the voice prompt volume, the auto power-off time and the equalizer.
 
