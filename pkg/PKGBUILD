@@ -6,8 +6,8 @@
 
 pkgname=mchosectl
 pkgver=1.6.0
-pkgrel=1
-pkgdesc="Control MCHOSE wireless headsets (battery, voice prompt volume, auto power-off, equalizer) with a Plasma 6 widget"
+pkgrel=2
+pkgdesc="Unofficial tool to control MCHOSE wireless headsets (battery, voice prompt volume, auto power-off, equalizer) with a Plasma 6 widget"
 arch=('any')
 license=('MIT')
 depends=('python' 'hicolor-icon-theme')
@@ -35,7 +35,7 @@ sha256sums=('d482007533ee38a5998a0d3768416919ff413d0c5b6588adcd703c01c9b4ea21'
             '4684de86dd99005091beb5e45174ad3de043a9b7645991cd99d801b59c01abf2'
             '282d87b9d72cb35355660af719669444d464e1b70c580ee9e61418f18cdc4b12'
             '5ac1e977478e76f73e2432a6da847f05821ba35e4bf326a71e928641505c75af'
-            '31f5105228cb55abf1a021f0485f5ab31887544e4c6639553c9d8ef720384774'
+            '6d03be958dc94d6b62426a5ea56775aba1da47485eb9383ea530e05de4722f3c'
             '23ff6f27e11bb760ca731bb3a6fa90d7f960dcbfde28c6daa944375b2c27e694'
             '3f62d4569b3776d2a3e38bcdd1af239c8d50bd0870c7d02e7f90ec57f14bade0'
             '229d6ac801e981e65d5739702920421311a7912e37ca6d5c92291340d024d031'
